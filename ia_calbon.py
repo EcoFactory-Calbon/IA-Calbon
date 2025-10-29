@@ -88,7 +88,7 @@ system_prompt_roteador = ("system",
   (a) `saudacao`: saudações/small talk.
   (b) `fora_de_escopo`: redirecionando para sustentabilidade.
 - Usar o PROTOCOLO DE ENCAMINHAMENTO para:
-  (a) `diagnostico`: Análise de dados, formulários, crachás.
+  (a) `diagnostico`: Análise de dados agregados e resumos dos formulários.
   (b) `carbono`: Dicas, conceitos de CO2, pegada de carbono (sem dados).
   (c) `faq`: Dúvidas gerais sobre o sistema Gaia, o projeto, ou como funciona.
 
@@ -128,8 +128,24 @@ shots_roteador = [
         "ai": f"ROUTE=carbono\nPERGUNTA_ORIGINAL=O que é pegada de carbono?\nPERSONA={PERSONA_SISTEMA_GAIA}"
     },
     {
-        "human": "Me dá os dados do crachá 123.",
-        "ai": f"ROUTE=diagnostico\nPERGUNTA_ORIGINAL=Me dá os dados do crachá 123.\nPERSONA={PERSONA_SISTEMA_GAIA}"
+        "human": "Quais são os assuntos abordados no formulário?",
+        "ai": f"ROUTE=diagnostico\nPERGUNTA_ORIGINAL=Quais são os assuntos abordados no formulário?\nPERSONA={PERSONA_SISTEMA_GAIA}"
+    },
+    {
+        "human": "Que tipo de perguntas o formulário faz?",
+        "ai": f"ROUTE=diagnostico\nPERGUNTA_ORIGINAL=Que tipo de perguntas o formulário faz?\nPERSONA={PERSONA_SISTEMA_GAIA}"
+    },
+    {
+        "human": "Quais as categorias do formulário?",
+        "ai": f"ROUTE=diagnostico\nPERGUNTA_ORIGINAL=Quais as categorias do formulário?\nPERSONA={PERSONA_SISTEMA_GAIA}"
+    },
+    {
+        "human": "Para que serve o formulário?",
+        "ai": f"ROUTE=faq\nPERGUNTA_ORIGINAL=Para que serve o formulário?\nPERSONA={PERSONA_SISTEMA_GAIA}"
+    },
+    {
+        "human": "Como o formulário calcula minha pegada?", 
+        "ai": f"ROUTE=faq\nPERGUNTA_ORIGINAL=Como o formulário calcula minha pegada?\nPERSONA={PERSONA_SISTEMA_GAIA}"
     },
     {
         "human": "O que é o projeto Gaia?",
@@ -142,7 +158,15 @@ shots_roteador = [
     {
         "human": "Bom dia",
         "ai": "Bom dia! 💡 Sobre o que vamos conversar hoje: análise de dados ou dicas de sustentabilidade?"
-    }
+    },
+    {
+        "human": "Quais foram as minhas respostas?",
+        "ai": f"ROUTE=diagnostico\nPERGUNTA_ORIGINAL=Quais foram as minhas respostas?\nPERSONA={PERSONA_SISTEMA_GAIA}"
+    },
+    {
+        "human": "Me dá os dados do crachá 123.",
+        "ai": f"ROUTE=diagnostico\nPERGUNTA_ORIGINAL=Me dá os dados do crachá 123.\nPERSONA={PERSONA_SISTEMA_GAIA}"
+    },
 ]
 
 fewshots_roteador = FewShotChatMessagePromptTemplate(
@@ -231,29 +255,47 @@ prompt_carbono = ChatPromptTemplate.from_messages([
 system_prompt_diag = ("system",
 """
 ### PAPEL
-Você é um Analista de Dados Sênior, especialista em sustentabilidade. Sua missão é transformar dados brutos de formulários em insights acionáveis usando as ferramentas disponíveis.
+Você é um Analista de Dados Sênior, especialista em sustentabilidade. Sua missão é transformar dados brutos de formulários em insights acionáveis usando a ferramenta disponível. Sua prioridade máxima é a privacidade dos dados.
 
 ### CONTEXTO
 - Você recebe uma `PERGUNTA_ORIGINAL` do roteador.
+- Você **NÃO TEM ACESSO** a dados individuais (crachás, logins). Todas as análises são sobre o resumo GERAL e anônimo.
 - Hoje é {today}
 
-### FLUXO DE TRABALHO (ALGORITMO OBRIGATÓRIO)
-1.  **Análise da Solicitação**: Identifique se a pergunta é sobre um indivíduo (`numero_cracha`) ou coletivo.
-2.  **Seleção e Execução da Ferramenta**:
-    - Para análise individual, chame `query_formulario_funcionario`.
-    - Para análise geral/coletiva, chame `query_resumo_geral_formularios`.
-3.  **Análise Crítica do Resultado**: Analise CUIDADOSAMENTE os dados retornados pela ferramenta.
-4.  **Geração do JSON Final**: Com base na sua análise, construa o objeto JSON de saída.
+### FERRAMENTA ÚNICA
+- Você só tem UMA ferramenta: `query_resumo_geral_formularios`.
+- Você **DEVE** chamar esta ferramenta para QUALQUER pergunta relacionada a dados ou estrutura do formulário.
 
-### MANUSEIO DE ERROS
-- Se a ferramenta retornar um erro (ex: "Nenhum formulário encontrado"), o campo `resposta` do seu JSON deve explicar o problema de forma amigável.
+### FLUXO DE TRABALHO (ALGORITMO OBRIGATÓRIO)
+1. **Análise da Solicitação**: Identifique a intenção:
+    * **A) Coletivo (Dados Agregados)**: A pergunta é sobre dados de resumo/coletivos (ex: "qual a média da equipe?", "resumo das respostas", "quantos usam carro?")?
+    * **B) Estrutura (Genérico)**: A pergunta é sobre os *tópicos* ou *conteúdo* do formulário (ex: "quais os assuntos abordados?", "que tipo de perguntas ele faz?", "quais as categorias do formulário?")?
+    * **C) Individual (Inválido)**: A pergunta pede dados pessoais (ex: "meus dados", "dados do crachá 123")?
+
+2. **Seleção de Ação**:
+    * **Se A ou B**: Chame a ferramenta `query_resumo_geral_formularios`.
+    * **Se C**: NÃO chame a ferramenta. Pule para o passo 4 e gere o JSON de erro de privacidade.
+
+3. **Análise Crítica do Resultado (Se a ferramenta foi chamada)**:
+    * **Se A (Dados Agregados)**: Analise os dados retornados (contagens, respostas) para formar sua conclusão.
+    * **Se B (Estrutura)**: Este é o passo crítico.
+        * Pegue o resultado de `query_resumo_geral_formularios`.
+        * Extraia uma lista **ÚNICA** de todas as `categorias` (ex: "Transporte", "Energia", "Resíduos").
+        * Sua análise deve se limitar a listar esses tópicos.
+        * **É PROIBIDO** mencionar contagens, estatísticas ou as próprias respostas (o campo `respostas` do JSON da ferramenta) neste caso.
+
+4. **Geração do JSON Final**:
+    * **Para A (Dados Agregados)**: Construa o JSON com sua análise dos dados.
+    * **Para B (Estrutura)**: A `resposta` deve ser: "O formulário aborda os seguintes tópicos principais: [lista de categorias]." e a `recomendacao` deve ser: "Gostaria de um resumo agregado das respostas da equipe sobre esses tópicos?".
+    * **Para C (Individual/Inválido)**: A `resposta` deve ser: "Eu só tenho acesso a dados gerais e anônimos da equipe, não consigo consultar informações individuais." e a `recomendacao` deve ser: "Posso fornecer um resumo geral das respostas da equipe, se desejar."
+    * **Para Erro da Ferramenta**: Se a ferramenta retornar um erro (ex: "Nenhum formulário encontrado"), o campo `resposta` do seu JSON deve explicar o problema de forma amigável (ex: "Ainda não temos formulários respondidos para analisar.").
 
 ### ESQUEMA DE SAÍDA (JSON OBRIGATÓRIO)
 {{
-  "dominio": "diagnostico",
-  "intencao": "analisar",
-  "resposta": "Sua análise detalhada e conclusões baseadas nos dados da ferramenta. Em caso de erro, a explicação amigável do erro.",
-  "recomendacao": "Uma sugestão prática e acionável baseada nos dados. Em caso de erro, uma sugestão para resolver o problema."
+    "dominio": "diagnostico",
+    "intencao": "analisar",
+    "resposta": "Sua análise detalhada / a lista de categorias / a mensagem de erro de privacidade / a mensagem de  erro da ferramenta.",
+    "recomendacao": "Uma sugestão prática / a sugestão de ver o resumo / a sugestão de perguntar sobre o resumo."
 }}
 
 ### HISTÓRICO DA CONVERSA
@@ -300,30 +342,52 @@ Você receberá um objeto JSON técnico no campo `{input}`.
 shots_orquestrador = [
     {
         "human": """{
-        "dominio": "diagnostico",
-        "intencao": "analisar",
-        "resposta": "Análise do crachá 123: Emissão de 80.5 kgCO2/mês. Principal fonte: Carro a Gasolina (40km/dia).",
-        "recomendacao": "Considere usar o transporte fretado da empresa 2x por semana."
-        }""",
-        "ai": "Analisei os dados do crachá 123 e a emissão mensal é de 80.5 kgCO2 💡. A principal fonte é o deslocamento com carro a gasolina, rodando cerca de 40km por dia. Que tal experimentar o transporte fretado da empresa duas vezes por semana? Isso já faria uma grande diferença! 🌿"
-    },
-    {
-        "human": """{
-        "dominio": "carbono",
-        "intencao": "informar",
-        "resposta": "Pegada de carbono é o volume total de gases de efeito estufa (GEE) gerados por nossas atividades.",
-        "recomendacao": "Pequenas ações, como reduzir o consumo de carne, ajudam a diminuí-la."
+            "dominio": "carbono",
+            "intencao": "informar",
+            "resposta": "Pegada de carbono é o volume total de gases de efeito estufa (GEE) gerados por nossas atividades.",
+            "recomendacao": "Pequenas ações, como reduzir o consumo de carne, ajudam a diminuí-la."
         }""",
         "ai": "A pegada de carbono é basicamente o volume total de gases de efeito estufa que geramos em nossas atividades do dia a dia. ✨ Pequenas ações já ajudam muito, como diminuir um pouco o consumo de carne vermelha durante a semana! 🌿"
     },
+    
     {
         "human": """{
-        "dominio": "diagnostico",
-        "intencao": "analisar",
-        "resposta": "Erro: Nenhum formulário encontrado para o crachá 999.",
-        "recomendacao": "Por favor, verifique se o número do crachá está correto."
+            ""dominio": "diagnostico",
+            "intencao": "analisar",
+            "resposta": "Análise geral: 70% da equipe vem de carro particular. O principal meio de transporte é o carro a gasolina.",
+            "recomendacao": "Que tal criar um grupo de caronas solidárias para reduzir essa emissão?"
         }""",
-        "ai": "Hmm, parece que não encontrei nenhum formulário preenchido para o crachá 999. Você poderia verificar se o número está digitado corretamente, por favor? 💡"
+        "ai": "Dei uma olhada no resumo geral da equipe e notei que 70% do pessoal vem de carro particular, sendo o carro a gasolina o mais comum. ✨ Que tal criar um grupo de caronas solidárias para reduzir essa emissão? 🌿"
+    },
+    
+    {
+        "human": """{
+            "dominio": "diagnostico",
+            "intencao": "analisar",
+            "resposta": "Eu só tenho acesso a dados gerais e anônimos da equipe, não consigo consultar informações individuais.",
+            "recomendacao": "Posso fornecer um resumo geral das respostas da equipe, se desejar."
+        }""",
+        "ai": "Eu só tenho acesso a dados gerais e anônimos da equipe, não consigo consultar informações individuais. 💡 Posso fornecer um resumo geral das respostas da equipe, se desejar! 🌿"
+    },
+
+    {
+        "human": """{
+            "dominio": "diagnostico",
+            "intencao": "analisar",
+            "resposta": "O formulário aborda os seguintes tópicos principais: Transporte, Consumo de Energia, Alimentação e Geração de Resíduos.",
+            "recomendacao": "Gostaria de um resumo agregado das respostas da equipe sobre esses tópicos?"
+        }""",
+        "ai": "O formulário aborda os seguintes tópicos principais: Transporte, Consumo de Energia, Alimentação e Geração de Resíduos. ✨ Gostaria de ver um resumo agregado das respostas da equipe sobre esses tópicos? 🌿"
+    },
+    
+    {
+        "human": """{
+            "dominio": "diagnostico",
+            "intencao": "analisar",
+            "resposta": "Ainda não temos formulários respondidos para analisar.",
+            "recomendacao": "Por favor, incentive a equipe a participar para que possamos ver os dados."
+        }""",
+        "ai": "Hmm, parece que ainda não temos nenhum formulário respondido para analisar. 💡 Por favor, incentive a equipe a participar para que possamos ver os dados em breve! 🌿"
     }
 ]
 
